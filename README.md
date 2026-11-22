@@ -11,6 +11,6 @@ uv sync
 ## Check
 
 ```
-uv run python -m arctic.hello
+uv run python -m arctic.environment
 uv run pytest
 ```
