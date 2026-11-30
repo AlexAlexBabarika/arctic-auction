@@ -14,3 +14,12 @@ uv sync
 uv run python -m arctic.environment
 uv run pytest
 ```
+
+## Measure
+
+Iterations, residuals and peak memory of proportional response on a random auction
+(buyers, then goods):
+
+```
+uv run python -m arctic.convergence 100 400 --seed 0
+```
