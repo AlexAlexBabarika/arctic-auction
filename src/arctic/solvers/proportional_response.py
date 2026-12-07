@@ -12,13 +12,15 @@ its own amount:
 Without kept money this is Zhang's dynamics for the linear Fisher market, which
 Birnbaum, Devanur and Xiao show to be mirror descent with step 1 on Shmyrev's
 convex program. Kept money enters as one more good per buyer whose price is fixed
-at 1 (Gao and Kroer, arXiv:2006.06747, section 4).
+at 1 (Gao and Kroer, arXiv:2006.06747, section 4). The objective it descends is
+`shmyrev_objective`.
 """
 
 import time
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.special import xlogy
 
 from arctic.equilibrium import EquilibriumReport, check_equilibrium
 from arctic.market import ArcticAuction, Equilibrium
@@ -28,12 +30,13 @@ from arctic.solvers.base import SolveResult
 @dataclass(frozen=True)
 class TraceRecord:
     """One recorded iterate: its number, the solve time elapsed when it was
-    reached, its prices and the checker's report on it."""
+    reached, its prices, the checker's report on it and `shmyrev_objective` there."""
 
     iteration: int
     seconds: float
     prices: np.ndarray
     report: EquilibriumReport
+    objective: float
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,32 @@ class ProportionalResponseResult(SolveResult):
 
     iterations: int
     trace: tuple[TraceRecord, ...]
+
+
+def _bid_gains(worth: np.ndarray) -> np.ndarray:
+    valued = worth > 0
+    return valued + np.log(worth, out=np.zeros_like(worth), where=valued)
+
+
+def _objective(gains: np.ndarray, bids: np.ndarray, spend: np.ndarray) -> float:
+    return float(xlogy(spend, spend).sum() - np.vdot(gains, bids))
+
+
+def shmyrev_objective(auction: ArcticAuction, outcome: Equilibrium) -> float:
+    """Gao and Kroer's quasi-linear Shmyrev objective (their program (4)) at the
+    bids behind `outcome`, bid_ij = p_j x_ij, in units of money:
+
+        sum_j spend_j log spend_j - sum_ij (1 + log(v_ij q_j)) bid_ij,
+        spend_j = sum_i bid_ij.
+
+    Equilibria are its minimisers over bids and kept money that exhaust each
+    budget, and proportional response is mirror descent on it, so it never
+    increases along a run. A bid on a good the buyer does not value counts towards
+    the good's spend only.
+    """
+    bids = outcome.allocations * outcome.prices
+    gains = _bid_gains(auction.valuations * auction.supplies)
+    return _objective(gains, bids, bids.sum(axis=0))
 
 
 def solve(
@@ -67,13 +96,14 @@ def solve(
     whatever the iteration count; only the trace grows, by one record of
     `n_goods` prices per `record_every` iterations.
 
-    Setting up the bids counts as build time; the iterations and the checks
-    count as solve time.
+    Setting up the bids counts as build time; the iterations, the checks and the
+    objective values count as solve time.
     """
     start = time.perf_counter()
     budgets, supplies = auction.budgets, auction.supplies
     worth = auction.valuations * supplies
     valued = worth > 0
+    gains = _bid_gains(worth)
     bids = valued * (budgets / (valued.sum(axis=1) + 1))[:, None]
     kept = budgets - bids.sum(axis=1)
     spend = np.empty(auction.n_goods)
@@ -86,8 +116,10 @@ def solve(
             prices=spend / supplies, allocations=bids / spend * supplies, unspent=kept
         )
         report = check_equilibrium(auction, outcome, tolerance)
+        objective = _objective(gains, bids, spend)
         seconds = time.perf_counter() - built
-        return TraceRecord(iteration, seconds, outcome.prices, report), outcome
+        record = TraceRecord(iteration, seconds, outcome.prices, report, objective)
+        return record, outcome
 
     iteration = 0
     latest, outcome = record(iteration)

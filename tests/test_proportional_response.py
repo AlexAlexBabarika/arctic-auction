@@ -3,10 +3,11 @@
 import tracemalloc
 
 import numpy as np
+import pytest
 
 from arctic.convergence import main
-from arctic.instances import random_auction
-from arctic.solvers.proportional_response import solve
+from arctic.instances import ANALYTIC_CASES, random_auction
+from arctic.solvers.proportional_response import shmyrev_objective, solve
 
 
 def test_every_kth_iterate_is_recorded_until_one_is_an_equilibrium():
@@ -39,6 +40,32 @@ def test_only_buyer_optimality_is_ever_violated():
         assert record.report.budget_balance < 1e-12
     first, last = result.trace[0].report, result.trace[-1].report
     assert last.buyer_optimality < first.buyer_optimality / 100
+
+
+@pytest.mark.parametrize("case", ANALYTIC_CASES, ids=lambda case: case.name)
+def test_objective_only_falls_and_never_below_its_value_at_the_equilibrium(case):
+    result = solve(case.auction, tolerance=0.0, max_iterations=200, record_every=1)
+    values = np.array([record.objective for record in result.trace])
+    rounding = 1e-12 * case.auction.budgets.sum()
+    assert np.all(np.diff(values) <= rounding)
+    assert np.all(
+        values >= shmyrev_objective(case.auction, case.equilibrium) - rounding
+    )
+    assert values[-1] == pytest.approx(
+        shmyrev_objective(case.auction, result.equilibrium), abs=rounding
+    )
+
+
+def test_objective_is_in_units_of_money():
+    plain, scaled = (
+        solve(random_auction(2, 20, 8, money_scale=scale), max_iterations=50)
+        for scale in (1.0, 1e3)
+    )
+    np.testing.assert_allclose(
+        [record.objective for record in scaled.trace],
+        [1e3 * record.objective for record in plain.trace],
+        rtol=1e-9,
+    )
 
 
 def peak_memory(iterations):
