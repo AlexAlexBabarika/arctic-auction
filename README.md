@@ -8,6 +8,24 @@ Algorithms for computing equilibrium prices in Arctic auctions, with a benchmark
 uv sync
 ```
 
+## Gurobi licence
+
+gurobipy ships with a size-limited licence, so without a full one `convex-gurobi` and
+`shmyrev-gurobi` solve only small auctions and their tests skip on the rest. Academics
+get one free:
+
+1. Register at gurobi.com with a university email.
+2. On the university network, request an academic WLS licence in the user portal
+   (https://portal.gurobi.com).
+3. Download `gurobi.lic` and save it as `~/gurobi.lic`. It holds credentials:
+   `*.lic` is git-ignored, and it must never be committed.
+4. `uv run python -m arctic.environment` should print `[PASS] convex-gurobi` and
+   `[PASS] shmyrev-gurobi`.
+
+A WLS licence needs an internet connection while solving. Details:
+https://www.gurobi.com/academia/academic-program-and-licenses/ and
+https://support.gurobi.com/hc/en-us/articles/25770868793105-FAQs-for-Academic-Licenses
+
 ## Check
 
 ```
